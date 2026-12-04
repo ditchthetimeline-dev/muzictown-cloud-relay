@@ -1,0 +1,11 @@
+{
+  "name": "muzictown-cloud-relay",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Free personal cloud relay for the MuzicTown Broadcast Studio: one stream in from your browser, RTMP out to YouTube, Facebook, Instagram, TikTok and Twitch.",
+  "type": "commonjs",
+  "main": "muzictown-rtmp-bridge.js",
+  "scripts": { "start": "node muzictown-rtmp-bridge.js", "check": "node muzictown-rtmp-bridge.js --check" },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED"
+}

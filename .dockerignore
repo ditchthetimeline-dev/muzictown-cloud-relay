@@ -1,0 +1,5 @@
+node_modules
+*.md
+render.yaml
+railway.json
+.git

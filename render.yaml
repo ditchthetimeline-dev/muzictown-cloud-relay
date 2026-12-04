@@ -1,0 +1,33 @@
+# Render Blueprint: "Deploy to Render" reads this file. Free instance, Docker, health-checked.
+# Render asks for the values marked sync: false while you deploy (paste the stream keys you want to use; leave the others empty).
+# MT_BRIDGE_TOKEN is generated for you: read it in Dashboard > your service > Environment, and paste it once into MuzicTown.
+services:
+  - type: web
+    name: muzictown-cloud-relay
+    runtime: docker
+    plan: free
+    autoDeployTrigger: "off"
+    healthCheckPath: /healthz
+    envVars:
+      - key: MT_BRIDGE_HOST
+        value: 0.0.0.0
+      - key: MT_BRIDGE_TOKEN
+        generateValue: true
+      - key: MT_KEY_YOUTUBE
+        sync: false
+      - key: MT_KEY_FACEBOOK
+        sync: false
+      - key: MT_KEY_TWITCH
+        sync: false
+      - key: MT_URL_INSTAGRAM
+        sync: false
+      - key: MT_KEY_INSTAGRAM
+        sync: false
+      - key: MT_URL_TIKTOK
+        sync: false
+      - key: MT_KEY_TIKTOK
+        sync: false
+      - key: MT_URL_CUSTOM
+        sync: false
+      - key: MT_KEY_CUSTOM
+        sync: false
