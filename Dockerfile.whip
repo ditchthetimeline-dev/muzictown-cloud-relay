@@ -1,0 +1,29 @@
+# MuzicTown Cloud Relay 4.3.0 (OPTIONAL WebRTC / WHIP edition) - Node.js + ffmpeg + MediaMTX + two scripts.
+# For a VPS, an always-free VM or any host where UDP / TCP port 8189 is reachable. NOT for Render or Hugging Face free plans: use ./Dockerfile there (WebSocket, the default).
+#   relay-manager.js          the front door on the one public port: token check, proxy, process supervisor, ffmpeg fan-out (restreamer / katsstreamingtoolkit pattern)
+#   muzictown-rtmp-bridge.js  the v3 WebSocket relay (works on every free host: it needs only the one HTTP port)
+#   MediaMTX (bluenviron/mediamtx, MIT)  WebRTC WHIP ingest with very low RAM; HLS / WHEP for the optional public listener page
+# Runs on Render, Railway, Hugging Face Spaces (Docker SDK), Fly.io or any Docker host. Created by Ashwani Kumar Sharma for muzictown.com
+# Pin MEDIAMTX_IMAGE to a release tag (for example bluenviron/mediamtx:1.x.y) once you have tested one; "latest" follows upstream.
+ARG MEDIAMTX_IMAGE=bluenviron/mediamtx:latest
+FROM ${MEDIAMTX_IMAGE} AS mtx
+
+FROM node:22-bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=mtx /mediamtx /usr/local/bin/mediamtx
+WORKDIR /app
+COPY package.json relay-manager.js muzictown-rtmp-bridge.js start.sh ./
+# the host decides the public port (Render and Railway: PORT; Hugging Face: 7860). WebRTC media for WHIP needs UDP / TCP 8189 to be reachable (see README); the WebSocket relay does not.
+ENV MT_ENABLE_WHIP=1 \
+    MT_BRIDGE_HOST=0.0.0.0 \
+    PORT=7860 \
+    MT_BRIDGE_CONFIG=/tmp/muzictown-bridge.config.json \
+    MT_MEDIAMTX_CONFIG=/tmp/mediamtx.yml \
+    NODE_ENV=production
+USER node
+EXPOSE 7860
+EXPOSE 8189/udp 8189/tcp
+HEALTHCHECK --interval=30s --timeout=5s --start-period=25s CMD node -e "require('http').get({host:'127.0.0.1',port:process.env.PORT||7860,path:'/healthz'},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+CMD ["sh", "/app/start.sh"]

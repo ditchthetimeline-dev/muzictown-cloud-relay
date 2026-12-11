@@ -1,0 +1,33 @@
+# MuzicTown Cloud Relay 4.3.0: MediaMTX configuration (written by relay-manager.js; edit tools/cloud-relay/mediamtx.yml for a static copy)
+logLevel: info
+api: yes
+apiAddress: 127.0.0.1:9997
+rtsp: yes
+rtspAddress: 127.0.0.1:8554
+rtmp: no
+srt: no
+hls: yes
+hlsAddress: 127.0.0.1:8888
+hlsVariant: lowLatency
+hlsAlwaysRemux: no
+webrtc: yes
+webrtcAddress: 127.0.0.1:8889
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+webrtcAdditionalHosts: []
+webrtcICEServers2: []
+# only this container (the front door) may talk to MediaMTX; the front door checks the bearer token
+authMethod: internal
+authInternalUsers:
+  - user: any
+    pass:
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+      - action: read
+      - action: api
+      - action: metrics
+paths:
+  live:
+    source: publisher
+  all_others:

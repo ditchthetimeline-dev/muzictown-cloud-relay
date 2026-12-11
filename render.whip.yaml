@@ -1,0 +1,47 @@
+# Render Blueprint: "Deploy to Render" reads this file. Free instance, Docker, health-checked.
+# Render asks for the values marked sync: false while you deploy (paste the stream keys you want to use; leave the others empty).
+# MT_BRIDGE_TOKEN is generated for you: read it in Dashboard > your service > Environment, and paste it once into MuzicTown.
+# 4.3.0 OPTIONAL: the WebRTC (WHIP) edition (Dockerfile.whip with MediaMTX). Use it only where UDP / TCP 8189 is reachable, or give it a TURN server. For free plans use render.yaml.
+services:
+  - type: web
+    name: muzictown-cloud-relay-whip
+    runtime: docker
+    dockerfilePath: ./Dockerfile.whip
+    plan: free
+    autoDeployTrigger: "off"
+    healthCheckPath: /healthz
+    envVars:
+      - key: MT_BRIDGE_HOST
+        value: 0.0.0.0
+      - key: MT_ENABLE_WHIP
+        value: "1"
+      - key: MT_BRIDGE_TOKEN
+        generateValue: true
+      - key: MT_KEY_YOUTUBE
+        sync: false
+      - key: MT_KEY_FACEBOOK
+        sync: false
+      - key: MT_KEY_TWITCH
+        sync: false
+      - key: MT_URL_INSTAGRAM
+        sync: false
+      - key: MT_KEY_INSTAGRAM
+        sync: false
+      - key: MT_URL_TIKTOK
+        sync: false
+      - key: MT_KEY_TIKTOK
+        sync: false
+      - key: MT_URL_CUSTOM
+        sync: false
+      - key: MT_KEY_CUSTOM
+        sync: false
+      - key: MT_PUBLIC_LISTEN
+        value: "0"
+      - key: MT_TURN_URL
+        sync: false
+      - key: MT_TURN_USER
+        sync: false
+      - key: MT_TURN_PASS
+        sync: false
+      - key: MT_WEBRTC_HOST
+        sync: false

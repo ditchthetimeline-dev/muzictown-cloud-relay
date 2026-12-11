@@ -1,5 +1,7 @@
-# MuzicTown Cloud Relay 3.0.0 - a tiny container: Node.js + ffmpeg + one script (muzictown-rtmp-bridge.js).
-# Runs on Render, Railway, Hugging Face Spaces (Docker SDK), Fly.io, or any Docker host. Created by Ashwani Kumar Sharma for muzictown.com
+# MuzicTown Cloud Relay 4.3.0 - the DEFAULT: one tiny container, Node.js + ffmpeg + one script (muzictown-rtmp-bridge.js).
+# Browser -> secure WebSocket (wss://) -> ffmpeg -> RTMP to YouTube, Facebook, Instagram, TikTok, Twitch. It needs only the ONE HTTP port that every free host gives you,
+# so it runs on Render, Hugging Face Spaces (Docker SDK), Railway, Fly.io and any Docker host at $0. (WebRTC / WHIP is the optional ./Dockerfile.whip, for servers with UDP 8189 open.)
+# Created by Ashwani Kumar Sharma for muzictown.com
 FROM node:22-bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg ca-certificates \

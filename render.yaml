@@ -1,6 +1,8 @@
 # Render Blueprint: "Deploy to Render" reads this file. Free instance, Docker, health-checked.
 # Render asks for the values marked sync: false while you deploy (paste the stream keys you want to use; leave the others empty).
 # MT_BRIDGE_TOKEN is generated for you: read it in Dashboard > your service > Environment, and paste it once into MuzicTown.
+# 4.3.0: the default blueprint builds ./Dockerfile, the WebSocket relay: Render's free web service opens one HTTP port, which is all it needs.
+# The WebRTC (WHIP) edition is render.whip.yaml and needs a host that opens UDP / TCP 8189 (not the free web service).
 services:
   - type: web
     name: muzictown-cloud-relay

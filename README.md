@@ -8,12 +8,30 @@ app_port: 7860
 pinned: false
 ---
 
-# MuzicTown Cloud Relay 3.0.0
+# MuzicTown Cloud Relay 4.3.0
 
 A free personal relay so that **nobody has to install anything on a phone or laptop** to go live on YouTube, Facebook, Instagram, TikTok and Twitch from the MuzicTown Broadcast Studio.
 You launch it **once** (about a minute), paste its address and token **once** into MuzicTown, and from then on you can broadcast from any iPhone, Android phone or computer.
 
 *(The block of settings at the very top of this file is what Hugging Face Spaces reads. Render and Railway ignore it.)*
+
+## Two editions (v4.3): WebSocket is the default, WHIP is optional
+
+| | **Default: WebSocket relay** (`Dockerfile`, `render.yaml`, `railway.json`) | **Optional: WHIP edition** (`Dockerfile.whip`, `render.whip.yaml`, `railway.whip.json`) |
+|---|---|---|
+| Browser sends | one secure WebSocket (`wss://`) | WebRTC (WHIP) at `https://<relay>/live/whip` |
+| Needs | the **one HTTP port** every free host gives you | UDP / TCP **8189** reachable, or a TURN server |
+| Runs on | **Render free, Hugging Face Spaces, Railway, Fly.io, any Docker host** | a VPS, an always-free VM, Railway with a TCP proxy, Fly.io |
+| Inside | Node + ffmpeg + the v3 bridge (`muzictown-rtmp-bridge.js`) | Node + ffmpeg + MediaMTX + `relay-manager.js` (front door, token check, ffmpeg fan-out, 9:16 TikTok, optional HLS listener) |
+| Cost to MuzicTown | $0 | $0 |
+
+**Why the default changed.** Free Render and Hugging Face web services open one HTTP port. WebSocket traffic passes through it; WebRTC *media* does not (it needs UDP / TCP 8189), so WHIP could not connect there. Everything the Studio does (YouTube, Facebook, Instagram, TikTok, Twitch from one stream) works over the WebSocket path, on every free host. `relay-manager.js` therefore starts **no MediaMTX and no fan-out** unless `MT_ENABLE_WHIP=1` (which `Dockerfile.whip` sets); without it, WHIP / WHEP / HLS requests get a plain 404 that says why, and `/healthz` reports `"whip": false`.
+
+**Studio side.** In **Pro Controls**, step 2, the free cloud relay card is listed first and is the recommended path; "Optional: WebRTC (WHIP)" is second. If you point the *My own WHIP relay* preset at a WebSocket-only relay, the Studio reads `/healthz`, sees there is no `"whip": true`, and says so in plain words before sending anything.
+
+**WHIP edition notes.** Every WHIP request needs `Authorization: Bearer <MT_BRIDGE_TOKEN>` (12+ characters); the token is not passed on to MediaMTX, which listens on 127.0.0.1 only; CORS is limited to `https://muzictown.com` and `https://www.muzictown.com` (`MT_BRIDGE_ORIGINS`). H.264 from the browser is copied (no video CPU); VP8 / VP9 / AV1 gets a light 720p30 x264 re-encode; TikTok gets a 1080 x 1920 centre-crop (a re-encode). Environment: `MT_ENABLE_WHIP=1`, `MT_PUBLIC_LISTEN=1` (public `/listen` page and HLS, off by default), `MT_TURN_URL` / `MT_TURN_USER` / `MT_TURN_PASS`, `MT_WEBRTC_HOST`, and the same `MT_KEY_*` / `MT_URL_*` as the default edition. Pin MediaMTX once you have tested a release: `--build-arg MEDIAMTX_IMAGE=bluenviron/mediamtx:<tag>`.
+
+**Honest limit.** Not exercised in the sandbox this was built in: the real MediaMTX, the Docker images, or any free host. The front door, config writer, ffmpeg arguments and supervisor are tested with stand-in programs (`node --test test/cast-live.relay.test.mjs`).
 
 ## How it works
 Your browser sends **one** stream to your relay over a secure WebSocket (`wss://`). The relay hands it to every platform you ticked (RTMP). MuzicTown's own servers are never in the path, so MuzicTown pays nothing.

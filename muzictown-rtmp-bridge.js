@@ -89,6 +89,35 @@ function cloudProblems(cfg) {
 function publicDest(d, cfg) { return { id: String(d.id), label: String(d.label || d.id), platform: String(d.platform || '').slice(0, 5), configured: isConfigured(d), audioKbps: destKbps(d, cfg || DEFAULTS) }; }
 function redactor(cfg) { const secrets = cfg.destinations.map((d) => String(d.key || '')).concat([String(cfg.token || '')]).filter((k) => k.length >= 4); return (s) => secrets.reduce((a, k) => a.split(k).join('***'), String(s)); }
 
+/* ------------------------------------------------------------------ FIX 1.5.0: per-broadcast destinations
+   A visitor of the site has their own Facebook / YouTube / Kick ... stream key. The browser may therefore send  dests: [{ id, url?, key, label? }]  in the "start" message (over the token-protected, origin-checked socket).
+   Every entry is validated here: rtmp:// or rtmps:// only, no user:password in the address, in cloud mode no private / loopback / link-local host (no way to point the relay at an internal service), a key of safe characters only.
+   The key is kept in memory for the broadcast, redacted from every log line, and forgotten when the broadcast ends. The relay answers \"ready\" with dests: true so the browser knows. */
+const KNOWN_INGEST = { youtube: 'rtmps://a.rtmps.youtube.com:443/live2', facebook: 'rtmps://live-api-s.facebook.com:443/rtmp/', twitch: 'rtmp://live.twitch.tv/app', kick: 'rtmps://fa723fc1b171.global-contribute.live-video.net:443/app' };
+function privateHost(h) {
+  h = String(h || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h.includes(':')) return true;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) { const [a, b] = h.split('.').map(Number); return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224; }
+  return false;
+}
+function sanitizeDests(list, cfg) {
+  const out = []; out.rejected = [];
+  if (!Array.isArray(list)) return out;
+  for (const d of list.slice(0, 8)) {
+    if (!d || typeof d !== 'object') continue;
+    const id = String(d.id || '').toLowerCase();
+    if (!/^[a-z0-9_-]{1,24}$/.test(id)) { out.rejected.push('a destination has an invalid name'); continue; }
+    const key = String(d.key || '').trim(), raw = String(d.url || KNOWN_INGEST[id] || '').trim();
+    let u; try { u = new URL(raw); } catch (e) { out.rejected.push(id + ': the server address is not valid'); continue; }
+    if (raw.length > 300 || (u.protocol !== 'rtmp:' && u.protocol !== 'rtmps:')) { out.rejected.push(id + ': the server address must start with rtmp:// or rtmps://'); continue; }
+    if (u.username || u.password) { out.rejected.push(id + ': the server address must not contain a user name or password'); continue; }
+    if (isCloud(cfg) && privateHost(u.hostname)) { out.rejected.push(id + ': that server address is not allowed'); continue; }
+    if (!/^[\w\-.~=?&:/%+@!*,;]{1,300}$/.test(key)) { out.rejected.push(id + ': the stream key is empty or has characters a key never has'); continue; }
+    out.push({ id, platform: id.slice(0, 5).toUpperCase(), label: String(d.label || id).replace(/[^\w .&-]/g, '').slice(0, 40) || id, url: raw, key, audioKbps: id === 'twitch' ? 160 : 128, perUser: true });
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------ ffmpeg commands (pure, unit-tested) */
 /* one AAC track per distinct bitrate; every destination is mapped to the track that matches its own bitrate */
 function audioPlan(dests, cfg) {
@@ -174,7 +203,7 @@ class WsConn {
 /* ------------------------------------------------------------------ the bridge */
 function startBridge(opts) {
   const log = opts.log || (() => {});
-  const cfg = opts.cfg, redact = redactor(cfg), origins = new Set(cfg.allowedOrigins.concat(opts.extraOrigins || []));
+  const cfg = opts.cfg, redact0 = redactor(cfg), extraSecrets = [], redact = (s) => extraSecrets.reduce((a, k) => a.split(k).join('***'), redact0(s)), origins = new Set(cfg.allowedOrigins.concat(opts.extraOrigins || []));
   const backoff = opts.backoffMs || BACKOFF_MS;
   let active = null;       // the one session that is streaming
   const server = http.createServer((req, res) => {
@@ -225,7 +254,7 @@ function startBridge(opts) {
   function stopAll(sess, why) {
     if (!sess || sess.stopping) return; sess.stopping = true; log('stopping (' + why + ')');
     for (const r of sess.relays.values()) { r.stopped = true; if (r.timer) clearTimeout(r.timer); r.timer = 0; killProc(r.proc, 2500); }
-    killProc(sess.enc, 3000); sess.enc = null; if (active === sess) active = null;
+    killProc(sess.enc, 3000); sess.enc = null; if (active === sess) { active = null; setTimeout(() => { if (!active) extraSecrets.length = 0; }, 6000).unref(); }
   }
   /* the encoder's MPEG-TS output is cut into whole 188-byte packets, so a relay that (re)starts always begins on a packet boundary */
   function feedTs(sess, chunk) {
@@ -257,19 +286,21 @@ function startBridge(opts) {
       return;
     }
     let m; try { m = JSON.parse(data); } catch (e) { return; }
-    if (m.t === 'ping') { conn.sendJson({ t: 'pong', version: VERSION, ffmpeg: !!ffVersion(), cloud: isCloud(cfg) }); return; }          // answers anyone allowed by the origin check; carries no key and no token
+    if (m.t === 'ping') { conn.sendJson({ t: 'pong', dests: true, version: VERSION, ffmpeg: !!ffVersion(), cloud: isCloud(cfg) }); return; }          // answers anyone allowed by the origin check; carries no key and no token
     if (m.t === 'hello') {
       const given = Buffer.from(String(m.token || '')), want = Buffer.from(cfg.token);
       if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) { conn.sendJson({ t: 'denied', reason: isCloud(cfg) ? 'Wrong relay token. Copy it from your relay\u2019s dashboard (Environment > MT_BRIDGE_TOKEN).' : 'Wrong bridge token. Copy it from the bridge window or muzictown-bridge.config.json.' }); setTimeout(() => conn.close(1008, 'denied'), isCloud(cfg) ? 1000 : 50); return; }       // a cloud relay slows guessing down
       if (active && active !== sess && active.enc) { conn.sendJson({ t: 'denied', reason: 'The bridge is already streaming for another window.' }); setTimeout(() => conn.close(1008, 'busy'), 50); return; }
       sess.authed = true;
-      conn.sendJson({ t: 'ready', v: 2, version: VERSION, ffmpeg: ffVersion(), reconnect: true, cloud: isCloud(cfg), destinations: cfg.destinations.map((d) => publicDest(d, cfg)) });
+      conn.sendJson({ t: 'ready', v: 2, dests: true, version: VERSION, ffmpeg: ffVersion(), reconnect: true, cloud: isCloud(cfg), destinations: cfg.destinations.map((d) => publicDest(d, cfg)) });
       return;
     }
     if (!sess.authed) return;
     if (m.t === 'start') {
       if (sess.enc) return conn.sendJson({ t: 'error', msg: 'A stream is already running.' });
-      const ids = Array.isArray(m.ids) ? m.ids.map(String) : [], dests = cfg.destinations.filter((d) => ids.includes(String(d.id)) && isConfigured(d));
+      const ids = Array.isArray(m.ids) ? m.ids.map(String) : [], extra = sanitizeDests(m.dests, cfg), dests = cfg.destinations.filter((d) => ids.includes(String(d.id)) && isConfigured(d) && !extra.some((x) => x.id === d.id)).concat(extra);
+      extra.forEach((x) => { if (x.key.length >= 4) extraSecrets.push(x.key); });
+      if (!dests.length && extra.rejected.length) return conn.sendJson({ t: 'error', msg: 'Destination refused: ' + extra.rejected[0] + '.' });
       if (!dests.length) return conn.sendJson({ t: 'error', msg: 'No configured destination was selected. Add stream keys to the bridge config file (or run it with --setup).' });
       if (!ffVersion()) return conn.sendJson({ t: 'error', msg: 'ffmpeg was not found. Install it and make sure "ffmpeg -version" works in a terminal.', fatal: true });
       sess.plan = audioPlan(dests, cfg);
@@ -356,4 +387,4 @@ async function main() {
 }
 if (require.main === module) main().catch((e) => { console.error('\n' + e.message + '\n'); process.exit(1); });
 
-module.exports = { VERSION, videoMode, isCloud, cloudProblems, buildEncoderArgs, buildRelayArgs, audioPlan, startBridge, loadConfig, fullUrl, isConfigured, wsAccept, frame, WsConn, DEFAULTS, destKbps, BACKOFF_MS };
+module.exports = { sanitizeDests, KNOWN_INGEST, VERSION, videoMode, isCloud, cloudProblems, buildEncoderArgs, buildRelayArgs, audioPlan, startBridge, loadConfig, fullUrl, isConfigured, wsAccept, frame, WsConn, DEFAULTS, destKbps, BACKOFF_MS };
